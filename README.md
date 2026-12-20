@@ -51,15 +51,18 @@
 
 ```
 app/
-  main.py      FastAPI 라우터 (API 계층)
+  main.py      FastAPI 라우터 (API 계층 + `/` 대시보드 + `/ui/journal`)
   services.py  이중원장 코어 로직 (분개, 멱등성, 동시성, 역분개, 검증)
   models.py    Account / Transaction(전표) / Entry(분개 행) / AuditLog
   schemas.py   요청/응답 스키마
   db.py        엔진/세션 (SQLite WAL, PostgreSQL 행 잠금)
   config.py    환경변수 설정
+  templates/
+    dashboard.html  `/` 웹 대시보드 (단일 파일, 외부 CDN 없음)
 tests/
   test_ledger.py       정상 흐름, 멱등성, 잔액 부족, 역분개, 무결성
   test_concurrency.py  동시 출금, 양방향 동시 송금
+  test_ui.py           대시보드 HTML, `/ui/journal` 분개장
 ```
 
 금액은 원 단위 정수이며 분개 행 금액은 항상 양수, 방향은
@@ -77,7 +80,21 @@ uvicorn app.main:app --reload
 ```
 
 서버가 뜨면 시스템 계정(현금, 수수료)이 자동 생성됩니다.
-API 문서는 `http://localhost:8000/docs`에서 확인할 수 있습니다.
+API 문서는 `http://localhost:8000/docs`, 웹 대시보드는 `http://localhost:8000/`에서 확인할 수 있습니다.
+
+## 웹 대시보드 (`/`)
+
+`GET /`은 이중원장을 실시간으로 보여 주는 웹 대시보드를 반환합니다.
+외부 CDN 없이 순수 HTML/CSS/JS로 작성되어 오프라인에서도 100% 렌더링되며, 기존 API 경로·스키마는 변경하지 않습니다.
+
+- **상단 KPI** — 총 차변(Total Debit), 총 대변(Total Credit), 원장 정합성 배지(`BALANCED`/`UNBALANCED`),
+  활성 계좌 수, 총 거래 건수
+- **계좌별 실시간 잔액** — 시스템 계정(현금·수수료 수익)과 고객 계좌 구분, 계좌별 차변·대변 합계와 잔액
+- **거래 실행 패널** — 입금·송금(수수료 포함)·출금·역분개를 UI에서 바로 실행하고
+  사용된 `Idempotency-Key`와 분개 결과를 확인 (같은 키 재전송 시 기존 거래 반환)
+- **복식부기 분개장(Journal Entries)** — 차변(DEBIT)/대변(CREDIT) 쌍으로 기록되는 이중원장 내역과 대차 합계
+- **거래 이력(Transactions)** — 전표 단위 요약, 정상 전표는 버튼 한 번으로 역분개
+- 다크/라이트 테마 전환, 10초 자동 갱신, 반응형 레이아웃
 
 ### Docker (PostgreSQL)
 
@@ -113,6 +130,7 @@ curl localhost:8000/ledger/verify
 
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
+| GET | `/` | 이중원장 웹 대시보드 (HTML, API 문서에서 제외) |
 | GET | `/health` | 헬스체크 |
 | POST | `/accounts` | 계좌 생성 |
 | GET | `/accounts` | 계좌 목록 (시스템 계정 포함) |
@@ -125,6 +143,7 @@ curl localhost:8000/ledger/verify
 | GET | `/accounts/{id}/transactions` | 계좌 거래 내역 (페이지네이션) |
 | GET | `/audit-logs` | 감사 로그 조회 (페이지네이션) |
 | GET | `/ledger/verify` | 원장 무결성 검증 |
+| GET | `/ui/journal` | 대시보드용 분개장 (최신 전표 + 계정 정보, `?limit=`) |
 
 돈이 움직이는 요청은 `Idempotency-Key` 헤더가 필수이고,
 `X-Actor` 헤더로 행위자를 지정하면 감사 로그에 기록됩니다.
@@ -139,4 +158,4 @@ pytest
 ```
 
 정상 흐름, 멱등 재요청, 잔액 부족, 동시 출금, 역분개, 원장 무결성
-검증을 포함합니다.
+검증, 웹 대시보드·분개장 엔드포인트를 포함합니다.

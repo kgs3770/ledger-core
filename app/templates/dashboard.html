@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ledger-core · 이중원장 송금 코어 대시보드</title>
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem("ledger-theme");
+      if (saved === "light" || saved === "dark") document.documentElement.setAttribute("data-theme", saved);
+    } catch (e) { /* noop */ }
+  })();
+</script>
+<style>
+  :root, html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #070e1b;
+    --bg-glow: #11284a;
+    --panel: #0e1a2e;
+    --panel-2: #13233d;
+    --panel-3: #182b4a;
+    --line: #1e3253;
+    --line-2: #17273f;
+    --text: #e8eef9;
+    --muted: #8aa3c4;
+    --dim: #5f779b;
+    --accent: #2dd4bf;
+    --accent-soft: rgba(45, 212, 191, .13);
+    --accent-line: rgba(45, 212, 191, .42);
+    --blue: #60a5fa;
+    --blue-soft: rgba(96, 165, 250, .14);
+    --blue-line: rgba(96, 165, 250, .4);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, .14);
+    --green-line: rgba(52, 211, 153, .38);
+    --red: #fb7185;
+    --red-soft: rgba(251, 113, 133, .15);
+    --red-line: rgba(251, 113, 133, .42);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, .14);
+    --amber-line: rgba(251, 191, 36, .38);
+    --violet: #c084fc;
+    --violet-soft: rgba(192, 132, 252, .15);
+    --violet-line: rgba(192, 132, 252, .42);
+    --debit: #38bdf8;
+    --debit-soft: rgba(56, 189, 248, .12);
+    --credit: #c084fc;
+    --credit-soft: rgba(192, 132, 252, .12);
+    --shadow: 0 12px 34px rgba(0, 0, 0, .35);
+    --input-bg: #0b1526;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK KR", monospace;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #eef3fa;
+    --bg-glow: #d9e9fb;
+    --panel: #ffffff;
+    --panel-2: #f5f8fd;
+    --panel-3: #eaf1fb;
+    --line: #d3deee;
+    --line-2: #e6edf6;
+    --text: #15233a;
+    --muted: #566a87;
+    --dim: #8a9bb5;
+    --accent: #0d9488;
+    --accent-soft: #d3f5f0;
+    --accent-line: #7fd8cd;
+    --blue: #2563eb;
+    --blue-soft: #dbeafe;
+    --blue-line: #93c5fd;
+    --green: #059669;
+    --green-soft: #d1fae5;
+    --green-line: #6ee7b7;
+    --red: #e11d48;
+    --red-soft: #ffe4ea;
+    --red-line: #fda4af;
+    --amber: #b45309;
+    --amber-soft: #fef3c7;
+    --amber-line: #fcd34d;
+    --violet: #7c3aed;
+    --violet-soft: #ede9fe;
+    --violet-line: #c4b5fd;
+    --debit: #0369a1;
+    --debit-soft: #e0f2fe;
+    --credit: #7c3aed;
+    --credit-soft: #ede9fe;
+    --shadow: 0 10px 26px rgba(21, 35, 58, .12);
+    --input-bg: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 500px at 12% -10%, var(--bg-glow) 0%, var(--bg) 58%) fixed;
+    color: var(--text);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 15px 28px; border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 4px rgba(138, 163, 196, .16); flex: none; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+  .dot.degraded { background: var(--amber); box-shadow: 0 0 0 4px var(--amber-soft); }
+  .dot.offline { background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+  .brand h1 { font-size: 19px; margin: 0; letter-spacing: .2px; font-family: var(--mono); color: var(--text); }
+  .brand .sub { color: var(--muted); font-size: 13px; padding-left: 12px; border-left: 1px solid var(--line); }
+  .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .meta code { color: var(--accent); font-family: var(--mono); }
+  main { max-width: 1480px; margin: 0 auto; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 1050px) { .kpis { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } }
+  .kpi {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: 12px; padding: 13px 16px 12px;
+  }
+  .kpi .label { color: var(--muted); font-size: 12px; letter-spacing: .2px; display: flex; align-items: baseline; gap: 6px; }
+  .kpi .label span { font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+  .kpi .value { font-size: 23px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; font-family: var(--mono); letter-spacing: -.3px; white-space: nowrap; }
+  .kpi .foot { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  .kpi.good .value { color: var(--green); }
+  .kpi.warn .value { color: var(--amber); }
+  .kpi.bad .value { color: var(--red); }
+  .kpi.debit .value { color: var(--debit); }
+  .kpi.credit .value { color: var(--credit); }
+  .kpi.accent .value { color: var(--accent); }
+  .kpi.badge-kpi .value { display: flex; align-items: center; min-height: 33px; }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 15px 18px 16px; min-width: 0; overflow: hidden;
+  }
+  .accounts-card { grid-column: span 7; }
+  .action-card { grid-column: span 5; }
+  .journal-card { grid-column: span 12; }
+  .history-card { grid-column: span 12; }
+  @media (max-width: 1150px) {
+    .accounts-card, .action-card, .journal-card, .history-card { grid-column: span 12; }
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; flex-wrap: wrap; }
+  .card-head h2 { font-size: 15px; margin: 0; font-weight: 650; }
+  .card-head h2 small { color: var(--muted); font-weight: 400; margin-left: 6px; font-size: 12px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .small { font-size: 11.5px; }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+  .mono { font-family: var(--mono); }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text); padding: 5px 11px; font-size: 12px;
+    transition: background .15s, border-color .15s, color .15s;
+  }
+  button:hover { background: var(--panel-3); border-color: var(--accent-line); }
+  button.ghost { background: transparent; }
+  button.primary {
+    background: var(--accent); border-color: var(--accent); color: #04211d; font-weight: 700; padding: 8px 16px; font-size: 13px;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  button.mini { padding: 3px 9px; font-size: 11.5px; }
+  button.mini.danger { border-color: var(--red-line); color: var(--red); background: transparent; }
+  button.mini.danger:hover { background: var(--red-soft); }
+  button:disabled { opacity: .5; cursor: default; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 650; letter-spacing: .2px; white-space: nowrap; border: 1px solid transparent; }
+  .badge.big { font-size: 17px; padding: 4px 14px; font-family: var(--mono); letter-spacing: .6px; }
+  .badge.ok { background: var(--green-soft); color: var(--green); border-color: var(--green-line); }
+  .badge.bad { background: var(--red-soft); color: var(--red); border-color: var(--red-line); }
+  .badge.warn { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-line); }
+  .badge.neutral { background: var(--panel-2); color: var(--muted); border-color: var(--line); }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 10.5px; font-weight: 650; white-space: nowrap; border: 1px solid transparent; }
+  .chip.sys { background: var(--violet-soft); color: var(--violet); border-color: var(--violet-line); }
+  .chip.cust { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+  .t-deposit { background: var(--green-soft); color: var(--green); border-color: var(--green-line); }
+  .t-withdrawal { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-line); }
+  .t-transfer { background: var(--blue-soft); color: var(--blue); border-color: var(--blue-line); }
+  .t-reversal { background: var(--violet-soft); color: var(--violet); border-color: var(--violet-line); }
+  .s-posted { background: var(--green-soft); color: var(--green); border-color: var(--green-line); }
+  .s-reversed { background: var(--red-soft); color: var(--red); border-color: var(--red-line); }
+  .type-tag { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted); background: var(--panel-2); white-space: nowrap; }
+  .table-wrap { overflow-x: auto; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 550; font-size: 11px; letter-spacing: .2px; background: var(--panel); z-index: 1; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  th.debit, td.debit { color: var(--debit); }
+  th.credit, td.credit { color: var(--credit); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); white-space: nowrap; }
+  td.debit.num, td.credit.num { font-weight: 650; }
+  td.empty { color: var(--dim); font-weight: 400; }
+  tr.group-row td { background: var(--panel-2); color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .3px; padding: 5px 9px; border-bottom: 1px solid var(--line); }
+  tr.group-row td .dotmini { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .acc-name { font-weight: 650; font-size: 12.5px; }
+  .acc-code { color: var(--muted); font-size: 10.5px; margin-top: 1px; }
+  td.balance { font-weight: 700; font-size: 12.5px; }
+  td.balance.neg { color: var(--red); }
+  .sub { color: var(--muted); font-size: 10.5px; margin-top: 1px; }
+  .time { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+  /* ---------- action panel ---------- */
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tab {
+    padding: 6px 13px; border-radius: 8px; font-size: 12px; border: 1px solid var(--line);
+    background: transparent; color: var(--muted); cursor: pointer; font-weight: 600;
+  }
+  .tab:hover { color: var(--text); background: var(--panel-2); }
+  .tab.active { color: #04211d; background: var(--accent); border-color: var(--accent); }
+  form#txn-form { display: flex; flex-direction: column; gap: 10px; }
+  .tab-pane { display: flex; flex-direction: column; gap: 9px; }
+  .tab-pane[hidden] { display: none; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+  label.field .flabel { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  input, select {
+    font: inherit; font-size: 12.5px; color: var(--text); background: var(--input-bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; min-width: 0;
+    outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input.mono { font-family: var(--mono); font-size: 11.5px; }
+  .key-row { display: flex; gap: 6px; }
+  .key-row input { flex: 1; }
+  .key-row button { white-space: nowrap; }
+  .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
+  .result { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel-2); }
+  .result[hidden] { display: none; }
+  .result.ok { border-color: var(--green-line); background: var(--green-soft); }
+  .result.err { border-color: var(--red-line); background: var(--red-soft); }
+  .result-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; font-weight: 650; }
+  .result-detail { margin-top: 6px; font-size: 11.5px; color: var(--text); word-break: break-word; }
+  .result-key { margin-top: 6px; font-size: 11px; color: var(--muted); word-break: break-all; }
+  .result-key code { font-family: var(--mono); color: var(--accent); }
+  .result-entries { margin: 7px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+  .result-entries li { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+  .dir-badge { display: inline-block; width: 52px; text-align: center; font-family: var(--mono); font-size: 9.5px; font-weight: 700; padding: 1px 0; border-radius: 4px; letter-spacing: .3px; }
+  .dir-badge.debit { background: var(--debit-soft); color: var(--debit); border: 1px solid var(--debit-soft); }
+  .dir-badge.credit { background: var(--credit-soft); color: var(--credit); border: 1px solid var(--credit-soft); }
+  .result-entries .amt { margin-left: auto; font-family: var(--mono); font-weight: 650; }
+  .action-card.flash { animation: flash 1s ease; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 0 var(--accent-line); } 40% { box-shadow: 0 0 0 4px var(--accent-line); } 100% { box-shadow: 0 0 0 0 transparent; } }
+  /* ---------- journal ---------- */
+  td.time { white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  td.voucher { min-width: 150px; max-width: 230px; }
+  td.voucher .vid { font-size: 11px; color: var(--accent); }
+  td.voucher .memo { color: var(--text); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; margin-top: 1px; }
+  tr.j-first td { border-top: 1px solid var(--line); }
+  tr.j-first:first-child td { border-top: none; }
+  .status-line { margin-top: 3px; }
+  .rev-ref { margin-top: 3px; font-size: 10px; color: var(--violet); }
+  td.acc-cell .acc-name { font-size: 12px; }
+  tr.total-row td { background: var(--panel-2); font-weight: 700; border-top: 1px solid var(--line); border-bottom: none; padding: 8px 9px; }
+  tr.total-row td:first-child { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .memo-cell { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scroll { max-height: 640px; overflow-y: auto; }
+  .empty-row td { text-align: center; color: var(--muted); padding: 22px 8px; }
+  footer {
+    text-align: center; color: var(--muted); font-size: 11.5px; padding: 10px 20px 26px; font-family: var(--mono);
+  }
+  footer a { color: var(--blue); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; font-size: 12.5px; box-shadow: var(--shadow);
+    opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; pointer-events: none; max-width: 420px; z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { border-color: var(--red-line); color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot" id="health-dot" title="원장 상태"></span>
+    <h1>ledger-core</h1>
+    <span class="sub">이중원장 기반 송금 코어 · 복식부기 대시보드</span>
+  </div>
+  <div class="meta">
+    <span>주기 <code>자동 갱신 10초</code></span>
+    <span>·</span>
+    <span id="last-updated">—</span>
+    <button type="button" id="refresh-btn" class="ghost">새로고침</button>
+    <button type="button" id="theme-toggle" class="ghost">라이트 모드</button>
+  </div>
+</header>
+
+<main>
+  <section class="kpis" id="kpis" aria-label="핵심 지표">
+    <div class="kpi debit"><div class="label">총 차변 <span>Total Debit</span></div><div class="value">…</div><div class="foot">불러오는 중</div></div>
+    <div class="kpi credit"><div class="label">총 대변 <span>Total Credit</span></div><div class="value">…</div><div class="foot">불러오는 중</div></div>
+    <div class="kpi badge-kpi good"><div class="label">원장 정합성 <span>Integrity</span></div><div class="value"><span class="badge big ok">…</span></div><div class="foot">불러오는 중</div></div>
+    <div class="kpi accent"><div class="label">활성 계좌 수 <span>Accounts</span></div><div class="value">…</div><div class="foot">불러오는 중</div></div>
+    <div class="kpi"><div class="label">총 거래 건수 <span>Transactions</span></div><div class="value">…</div><div class="foot">불러오는 중</div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card accounts-card">
+      <div class="card-head">
+        <h2>계좌별 실시간 잔액 <small>잔액 컬럼 없이 분개 합계에서 항상 도출</small></h2>
+        <div class="meta">
+          <span class="chip sys">시스템 계정</span>
+          <span class="chip cust">고객 계좌</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>구분</th><th>계좌</th><th>유형</th>
+              <th class="num">차변 합계</th><th class="num">대변 합계</th><th class="num">잔액</th><th>상태</th>
+            </tr>
+          </thead>
+          <tbody id="accounts-body">
+            <tr class="empty-row"><td colspan="7">불러오는 중…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card action-card" id="action-card">
+      <div class="card-head">
+        <h2>거래 실행 <small>복식부기 분개 즉시 기록</small></h2>
+        <span class="hint">Idempotency-Key 필수</span>
+      </div>
+      <div class="tabs" id="action-tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="deposit" role="tab">입금</button>
+        <button type="button" class="tab" data-tab="transfer" role="tab">송금</button>
+        <button type="button" class="tab" data-tab="withdrawal" role="tab">출금</button>
+        <button type="button" class="tab" data-tab="reversal" role="tab">역분개</button>
+      </div>
+      <form id="txn-form" autocomplete="off">
+        <div class="tab-pane" data-pane="deposit">
+          <label class="field">
+            <span class="flabel">입금 계좌 <span class="hint">고객 계좌</span></span>
+            <select id="dep-account"></select>
+          </label>
+          <label class="field">
+            <span class="flabel">금액 (원)</span>
+            <input id="dep-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 100000">
+          </label>
+          <label class="field">
+            <span class="flabel">메모 <span class="hint">선택</span></span>
+            <input id="dep-memo" type="text" maxlength="200" placeholder="예: 12월 급여 입금">
+          </label>
+        </div>
+
+        <div class="tab-pane" data-pane="transfer" hidden>
+          <label class="field">
+            <span class="flabel">보내는 계좌</span>
+            <select id="tr-from"></select>
+          </label>
+          <label class="field">
+            <span class="flabel">받는 계좌</span>
+            <select id="tr-to"></select>
+          </label>
+          <div class="row2">
+            <label class="field">
+              <span class="flabel">송금액 (원)</span>
+              <input id="tr-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 300000">
+            </label>
+            <label class="field">
+              <span class="flabel">수수료 (원)</span>
+              <input id="tr-fee" type="number" min="0" step="1" inputmode="numeric" value="500">
+            </label>
+          </div>
+          <label class="field">
+            <span class="flabel">메모 <span class="hint">선택</span></span>
+            <input id="tr-memo" type="text" maxlength="200" placeholder="예: 생활비 송금">
+          </label>
+        </div>
+
+        <div class="tab-pane" data-pane="withdrawal" hidden>
+          <label class="field">
+            <span class="flabel">출금 계좌</span>
+            <select id="wd-account"></select>
+          </label>
+          <label class="field">
+            <span class="flabel">금액 (원)</span>
+            <input id="wd-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000">
+          </label>
+          <label class="field">
+            <span class="flabel">메모 <span class="hint">선택</span></span>
+            <input id="wd-memo" type="text" maxlength="200" placeholder="예: ATM 출금">
+          </label>
+        </div>
+
+        <div class="tab-pane" data-pane="reversal" hidden>
+          <label class="field">
+            <span class="flabel">취소할 거래 <span class="hint">정상(POSTED) 전표만 가능</span></span>
+            <select id="rv-target"></select>
+          </label>
+          <div class="hint">취소는 삭제·수정이 아니라 반대 방향 분개를 새로 쌓는 <b>역분개</b>로 처리됩니다.</div>
+        </div>
+
+        <label class="field">
+          <span class="flabel">Idempotency-Key <span class="hint">같은 키 재전송 = 기존 거래 반환</span></span>
+          <span class="key-row">
+            <input id="idem-key" class="mono" type="text" spellcheck="false" maxlength="120">
+            <button type="button" id="new-key">새 키</button>
+          </span>
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="primary" id="submit-btn">입금 실행</button>
+          <span class="hint" id="form-hint">모든 돈의 이동은 차변 = 대변 분개로 기록됩니다.</span>
+        </div>
+      </form>
+
+      <div class="result" id="result" hidden></div>
+    </div>
+
+    <div class="card journal-card">
+      <div class="card-head">
+        <h2>복식부기 분개장 (Journal Entries) <small id="journal-hint">최신순</small></h2>
+        <div class="meta">
+          <span class="badge" style="background:var(--debit-soft);color:var(--debit);border-color:var(--debit-soft)">DEBIT 차변</span>
+          <span class="badge" style="background:var(--credit-soft);color:var(--credit);border-color:var(--credit-soft)">CREDIT 대변</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>일시 (KST)</th><th>전표 / 적요</th><th>유형 · 상태</th><th>계정</th>
+              <th class="num debit">차변 (DEBIT)</th><th class="num credit">대변 (CREDIT)</th>
+            </tr>
+          </thead>
+          <tbody id="journal-body">
+            <tr class="empty-row"><td colspan="6">불러오는 중…</td></tr>
+          </tbody>
+          <tfoot id="journal-foot"></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="card history-card">
+      <div class="card-head">
+        <h2>거래 이력 (Transactions) <small id="history-hint">최신순</small></h2>
+        <span class="hint">정상 전표는 역분개로 취소할 수 있습니다</span>
+      </div>
+      <div class="table-wrap scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>유형</th><th>전표 ID</th><th>상태</th>
+              <th class="num">차변 합계</th><th class="num">대변 합계</th><th class="num">분개</th>
+              <th>메모</th><th>작성자</th><th>일시 (KST)</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="history-body">
+            <tr class="empty-row"><td colspan="10">불러오는 중…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  API: <a href="/docs">/docs</a> · <a href="/health">/health</a> · <a href="/accounts">/accounts</a> ·
+  <a href="/ledger/verify">/ledger/verify</a> · <a href="/ui/journal">/ui/journal</a>
+  &nbsp;|&nbsp; <span id="gen-at">ledger-core</span>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+  const REFRESH_MS = 10000;
+  const TABS = {
+    deposit: { label: "입금", url: "/transactions/deposit" },
+    transfer: { label: "송금", url: "/transactions/transfer" },
+    withdrawal: { label: "출금", url: "/transactions/withdrawal" },
+    reversal: { label: "역분개", url: null },
+  };
+  const TYPE_META = {
+    deposit: { label: "입금", cls: "t-deposit" },
+    withdrawal: { label: "출금", cls: "t-withdrawal" },
+    transfer: { label: "송금", cls: "t-transfer" },
+    reversal: { label: "역분개", cls: "t-reversal" },
+  };
+  const ACCOUNT_TYPE = {
+    liability: { label: "부채 · 고객예금", short: "고객" },
+    asset: { label: "자산 · 시스템 현금", short: "자산" },
+    revenue: { label: "수익 · 수수료", short: "수익" },
+  };
+
+  const state = {
+    verify: null,
+    accounts: [],
+    journal: null,
+    activeTab: "deposit",
+    loading: false,
+    lastUpdated: null,
+    timer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  function fmtKRW(value) {
+    const n = Number(value);
+    if (value === null || value === undefined || Number.isNaN(n)) return "—";
+    const sign = n < 0 ? "-" : "";
+    return `${sign}₩${Math.abs(n).toLocaleString("ko-KR")}`;
+  }
+
+  function parseUtc(iso) {
+    if (!iso) return null;
+    let s = String(iso);
+    if (!/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) s += "Z";
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function fmtDateTime(iso) {
+    const d = parseUtc(iso);
+    if (!d) return "—";
+    const parts = new Intl.DateTimeFormat("ko-KR", {
+      timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    }).formatToParts(d);
+    const get = (t) => (parts.find((p) => p.type === t) || {}).value || "";
+    const hh = get("hour") === "24" ? "00" : get("hour");
+    return `${get("month")}-${get("day")} ${hh}:${get("minute")}:${get("second")}`;
+  }
+
+  function shortId(id) {
+    return id ? String(id).slice(0, 8) : "—";
+  }
+
+  function toast(message, isError = false) {
+    const el = $("toast");
+    el.textContent = message;
+    el.classList.toggle("err", !!isError);
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  async function fetchJson(url, options) {
+    try {
+      const res = await fetch(url, options);
+      let body = null;
+      const ct = res.headers.get("content-type") || "";
+      if (ct.includes("json")) {
+        body = await res.json();
+      } else {
+        body = await res.text();
+      }
+      return { ok: res.ok, status: res.status, body };
+    } catch (err) {
+      return { ok: false, status: 0, body: { detail: "서버에 연결할 수 없습니다: " + err.message } };
+    }
+  }
+
+  function errorDetail(body) {
+    if (!body) return "알 수 없는 오류";
+    if (typeof body === "string") return body;
+    const d = body.detail;
+    if (typeof d === "string") return d;
+    if (Array.isArray(d)) {
+      return d.map((x) => {
+        const loc = Array.isArray(x.loc) ? x.loc.filter((p) => p !== "body").join(".") : "";
+        return (loc ? loc + ": " : "") + (x.msg || JSON.stringify(x));
+      }).join(" / ");
+    }
+    return JSON.stringify(body);
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    $("theme-toggle").textContent = theme === "dark" ? "라이트 모드" : "다크 모드";
+    try { localStorage.setItem("ledger-theme", theme); } catch (e) { /* noop */ }
+  }
+
+  // ------------------------------------------------------------------ 렌더
+  function renderKpis() {
+    const v = state.verify || { total_debit: 0, total_credit: 0, balanced: true, ok: true, negative_customer_accounts: [], accounts: [] };
+    const accounts = state.accounts || [];
+    const items = (state.journal && state.journal.items) || [];
+    const totalTxns = state.journal ? state.journal.total : 0;
+    const diff = Number(v.total_debit) - Number(v.total_credit);
+    const active = accounts.filter((a) => a.status === "active");
+    const cust = accounts.filter((a) => !a.is_system).length;
+    const sys = accounts.filter((a) => a.is_system).length;
+    const reversals = items.filter((t) => t.type === "reversal").length;
+    const balanced = !!v.balanced && Number(v.total_debit) === Number(v.total_credit);
+    const neg = (v.negative_customer_accounts || []).length;
+    const integrityCls = balanced && neg === 0 ? "good" : "bad";
+    const integrityText = balanced ? "BALANCED" : "UNBALANCED";
+    const integrityFoot = (balanced ? `차변 − 대변 = ₩0` : `차이 ${diff < 0 ? "-₩" + Math.abs(diff).toLocaleString("ko-KR") : "₩" + diff.toLocaleString("ko-KR")}`)
+      + (neg > 0 ? ` · 음수 고객계좌 ${neg}개` : " · 음수 잔액 없음");
+
+    $("kpis").innerHTML = `
+      <div class="kpi debit">
+        <div class="label">총 차변 <span>Total Debit</span></div>
+        <div class="value">${fmtKRW(v.total_debit)}</div>
+        <div class="foot">DEBIT 분개 금액 합계</div>
+      </div>
+      <div class="kpi credit">
+        <div class="label">총 대변 <span>Total Credit</span></div>
+        <div class="value">${fmtKRW(v.total_credit)}</div>
+        <div class="foot">CREDIT 분개 금액 합계</div>
+      </div>
+      <div class="kpi badge-kpi ${integrityCls}">
+        <div class="label">원장 정합성 <span>Integrity</span></div>
+        <div class="value"><span class="badge big ${balanced ? "ok" : "bad"}">${integrityText}</span></div>
+        <div class="foot">${esc(integrityFoot)}</div>
+      </div>
+      <div class="kpi accent">
+        <div class="label">활성 계좌 수 <span>Accounts</span></div>
+        <div class="value">${active.length}</div>
+        <div class="foot">고객 ${cust} · 시스템 ${sys}</div>
+      </div>
+      <div class="kpi">
+        <div class="label">총 거래 건수 <span>Transactions</span></div>
+        <div class="value">${Number(totalTxns).toLocaleString("ko-KR")}</div>
+        <div class="foot">역분개 ${reversals}건 포함 · 전표 단위</div>
+      </div>
+    `;
+  }
+
+  function renderAccounts() {
+    const accounts = (state.accounts || []).slice();
+    const verifyAccounts = (state.verify && state.verify.accounts) || [];
+    const byId = new Map(verifyAccounts.map((a) => [a.account_id, a]));
+    const sys = accounts.filter((a) => a.is_system).sort((a, b) => String(a.code || "").localeCompare(String(b.code || "")));
+    const cust = accounts.filter((a) => !a.is_system).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+
+    const rowHtml = (a) => {
+      const va = byId.get(a.id) || { total_debit: 0, total_credit: 0, balance: a.balance };
+      const t = ACCOUNT_TYPE[a.account_type] || { label: a.account_type, short: a.account_type };
+      const isSys = !!a.is_system;
+      const neg = a.account_type === "liability" && Number(a.balance) < 0;
+      return `
+        <tr>
+          <td><span class="chip ${isSys ? "sys" : "cust"}">${isSys ? "시스템" : "고객"}</span></td>
+          <td>
+            <div class="acc-name">${esc(a.owner_name)}</div>
+            <div class="acc-code mono">${esc(a.code || shortId(a.id))}</div>
+          </td>
+          <td><span class="type-tag">${esc(t.label)}</span></td>
+          <td class="num debit">${fmtKRW(va.total_debit)}</td>
+          <td class="num credit">${fmtKRW(va.total_credit)}</td>
+          <td class="num balance ${neg ? "neg" : ""}">${fmtKRW(a.balance)}</td>
+          <td><span class="badge ${a.status === "active" ? "s-posted" : "s-reversed"}">${a.status === "active" ? "활성" : esc(a.status)}</span></td>
+        </tr>`;
+    };
+
+    let html = `<tr class="group-row"><td colspan="7"><span class="dotmini" style="background:var(--violet)"></span>시스템 계정 — 현금(asset) · 수수료 수익(revenue)</td></tr>`;
+    html += sys.length ? sys.map(rowHtml).join("") : `<tr class="empty-row"><td colspan="7">시스템 계정이 없습니다</td></tr>`;
+    html += `<tr class="group-row"><td colspan="7"><span class="dotmini" style="background:var(--accent)"></span>고객 계좌 — 예금 부채(liability) · 잔액 = 대변 − 차변</td></tr>`;
+    html += cust.length ? cust.map(rowHtml).join("") : `<tr class="empty-row"><td colspan="7">고객 계좌가 없습니다</td></tr>`;
+    $("accounts-body").innerHTML = html;
+  }
+
+  function renderJournal() {
+    const data = state.journal;
+    const items = (data && data.items) || [];
+    const body = $("journal-body");
+    const foot = $("journal-foot");
+    if (!items.length) {
+      body.innerHTML = `<tr class="empty-row"><td colspan="6">아직 기록된 분개가 없습니다. 오른쪽 거래 실행 패널에서 첫 거래를 실행해 보세요.</td></tr>`;
+      foot.innerHTML = "";
+      $("journal-hint").textContent = "최신순";
+      return;
+    }
+    let rows = "";
+    for (const t of items) {
+      const tm = TYPE_META[t.type] || { label: t.type, cls: "t-reversal" };
+      const entries = t.entries || [];
+      const n = Math.max(entries.length, 1);
+      entries.forEach((e, i) => {
+        if (i === 0) {
+          rows += `<tr class="j-first">`;
+          rows += `<td class="time" rowspan="${n}">${fmtDateTime(t.created_at)}</td>`;
+          rows += `<td class="voucher" rowspan="${n}">
+              <div class="vid mono" title="${esc(t.id)}">#${esc(shortId(t.id))}</div>
+              <div class="memo" title="${esc(t.memo || "")}">${esc(t.memo || "적요 없음")}</div>
+            </td>`;
+          rows += `<td rowspan="${n}">
+              <span class="badge ${tm.cls}">${tm.label}</span>
+              <div class="status-line"><span class="badge s-${esc(t.status)}">${t.status === "reversed" ? "취소됨" : "정상"}</span></div>
+              ${t.reversal_of_id ? `<div class="rev-ref mono">↩ 원거래 #${esc(shortId(t.reversal_of_id))}</div>` : ""}
+            </td>`;
+        }
+        const acct = esc(e.owner_name || "알 수 없음");
+        const acctSub = `${e.is_system ? "시스템" : "고객"} · ${esc(e.account_type || "")}`;
+        rows += `<td class="acc-cell"><div class="acc-name">${acct}</div><div class="sub">${acctSub}</div></td>`;
+        if (e.direction === "debit") {
+          rows += `<td class="num debit">${fmtKRW(e.amount)}</td><td class="num credit empty">–</td>`;
+        } else {
+          rows += `<td class="num debit empty">–</td><td class="num credit">${fmtKRW(e.amount)}</td>`;
+        }
+        rows += `</tr>`;
+      });
+    }
+    body.innerHTML = rows;
+    const v = state.verify || { total_debit: 0, total_credit: 0 };
+    foot.innerHTML = `
+      <tr class="total-row">
+        <td colspan="4">대차 합계 — 차변 합계 ${Number(v.total_debit) === Number(v.total_credit) ? "=" : "≠"} 대변 합계</td>
+        <td class="num debit">${fmtKRW(v.total_debit)}</td>
+        <td class="num credit">${fmtKRW(v.total_credit)}</td>
+      </tr>`;
+    $("journal-hint").textContent = `최신순 · ${items.length}전표 / 전체 ${Number(data.total).toLocaleString("ko-KR")}건`;
+  }
+
+  function renderHistory() {
+    const items = (state.journal && state.journal.items) || [];
+    const body = $("history-body");
+    if (!items.length) {
+      body.innerHTML = `<tr class="empty-row"><td colspan="10">거래 이력이 없습니다</td></tr>`;
+      $("history-hint").textContent = "최신순";
+      return;
+    }
+    body.innerHTML = items.map((t) => {
+      const tm = TYPE_META[t.type] || { label: t.type, cls: "t-reversal" };
+      const reversible = t.status === "posted" && t.type !== "reversal";
+      return `
+        <tr>
+          <td><span class="badge ${tm.cls}">${tm.label}</span></td>
+          <td class="mono" title="${esc(t.id)}">#${esc(shortId(t.id))}</td>
+          <td><span class="badge s-${esc(t.status)}">${t.status === "reversed" ? "취소됨" : "정상"}</span></td>
+          <td class="num">${fmtKRW(t.total_debit)}</td>
+          <td class="num">${fmtKRW(t.total_credit)}</td>
+          <td class="num">${(t.entries || []).length}</td>
+          <td class="memo-cell" title="${esc(t.memo || "")}">${esc(t.memo || "—")}</td>
+          <td class="mono small">${esc(t.actor)}</td>
+          <td class="time">${fmtDateTime(t.created_at)}</td>
+          <td>${reversible ? `<button type="button" class="mini danger" data-reverse="${esc(t.id)}">역분개</button>` : `<span class="dim">—</span>`}</td>
+        </tr>`;
+    }).join("");
+    $("history-hint").textContent = `최근 ${items.length}건 · 최신순`;
+  }
+
+  function customerAccounts() {
+    return (state.accounts || []).filter((a) => !a.is_system && a.account_type === "liability");
+  }
+
+  function optionValue(select) {
+    return select && select.value ? select.value : "";
+  }
+
+  function fillAccountSelect(select, accounts, label) {
+    if (!select) return;
+    const prev = select.value;
+    const opts = accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.owner_name)} · ${esc(label(a))}</option>`).join("");
+    select.innerHTML = opts || `<option value="">고객 계좌 없음</option>`;
+    if (prev && accounts.some((a) => a.id === prev)) select.value = prev;
+  }
+
+  function refreshSelects() {
+    const cust = customerAccounts();
+    const byBalance = (a) => `잔액 ${fmtKRW(a.balance)}`;
+    ["dep-account", "wd-account", "tr-from", "tr-to"].forEach((id) => fillAccountSelect($(id), cust, byBalance));
+
+    const rv = $("rv-target");
+    const items = (state.journal && state.journal.items) || [];
+    const candidates = items.filter((t) => t.status === "posted" && t.type !== "reversal");
+    const prev = rv.value;
+    rv.innerHTML = candidates.length
+      ? candidates.map((t) => {
+          const tm = TYPE_META[t.type] || { label: t.type };
+          const memo = (t.memo || "적요 없음").slice(0, 28);
+          return `<option value="${esc(t.id)}">${tm.label} · #${esc(shortId(t.id))} · ${fmtKRW(t.total_debit)} · ${esc(memo)} · ${fmtDateTime(t.created_at)}</option>`;
+        }).join("")
+      : `<option value="">취소 가능한 거래가 없습니다</option>`;
+    if (prev && candidates.some((t) => t.id === prev)) rv.value = prev;
+  }
+
+  function renderAll() {
+    renderKpis();
+    renderAccounts();
+    renderJournal();
+    renderHistory();
+    refreshSelects();
+  }
+
+  // ------------------------------------------------------------------ 데이터 로드
+  async function loadAll(options = {}) {
+    if (state.loading) return;
+    state.loading = true;
+    try {
+      const [v, a, j] = await Promise.all([
+        fetchJson("/ledger/verify"),
+        fetchJson("/accounts"),
+        fetchJson("/ui/journal?limit=50"),
+      ]);
+      if (!v.ok) throw new Error("verify " + v.status + " — " + errorDetail(v.body));
+      if (!a.ok) throw new Error("accounts " + a.status + " — " + errorDetail(a.body));
+      if (!j.ok) throw new Error("journal " + j.status + " — " + errorDetail(j.body));
+      state.verify = v.body;
+      state.accounts = a.body;
+      state.journal = j.body;
+      renderAll();
+      state.lastUpdated = new Date();
+      $("last-updated").textContent = "갱신 " + new Intl.DateTimeFormat("ko-KR", {
+        timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+      }).format(state.lastUpdated);
+      const healthy = state.verify.ok && state.verify.balanced;
+      const dot = $("health-dot");
+      dot.className = "dot " + (healthy ? "ok" : "degraded");
+      dot.title = healthy ? "원장 정합성 정상 (BALANCED)" : "원장 불일치 또는 음수 잔액 감지";
+      $("gen-at").textContent = "ledger-core · BALANCED=" + (state.verify.balanced ? "true" : "false");
+    } catch (err) {
+      $("health-dot").className = "dot offline";
+      $("health-dot").title = "서버 연결 오류";
+      if (!options.silent) toast("데이터 로드 실패: " + err.message, true);
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  // ------------------------------------------------------------------ 거래 실행
+  function newKey(tab) {
+    const rand = Math.random().toString(36).slice(2, 8);
+    return `ui-${tab}-${Date.now().toString(36)}-${rand}`;
+  }
+
+  function setTab(tab, opts = {}) {
+    if (!TABS[tab]) return;
+    state.activeTab = tab;
+    document.querySelectorAll("#action-tabs .tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === tab);
+      btn.setAttribute("aria-selected", btn.dataset.tab === tab ? "true" : "false");
+    });
+    document.querySelectorAll(".tab-pane").forEach((pane) => {
+      pane.hidden = pane.dataset.pane !== tab;
+    });
+    $("submit-btn").textContent = `${TABS[tab].label} 실행`;
+    if (!opts.keepKey) $("idem-key").value = newKey(tab);
+    if (!opts.keepResult) hideResult();
+    $("form-hint").textContent = tab === "reversal"
+      ? "역분개 거래는 반대 방향 분개로 새 전표가 추가됩니다."
+      : "모든 돈의 이동은 차변 = 대변 분개로 기록됩니다.";
+  }
+
+  function hideResult() {
+    const el = $("result");
+    el.hidden = true;
+    el.innerHTML = "";
+    el.className = "result";
+  }
+
+  function showResult(kind, payload) {
+    const el = $("result");
+    el.hidden = false;
+    el.className = "result " + (kind === "ok" ? "ok" : "err");
+    el.innerHTML = payload;
+  }
+
+  function parsePositiveInt(raw) {
+    const s = String(raw ?? "").trim();
+    if (!/^\d+$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  }
+
+  function parseNonNegativeInt(raw) {
+    const s = String(raw ?? "").trim();
+    if (s === "") return 0;
+    if (!/^\d+$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  function showErrorResult(status, detailText, key) {
+    showResult("err", `
+      <div class="result-head"><span class="badge bad">${status ? status + " ERROR" : "ERROR"}</span><span>요청이 거절되었습니다</span></div>
+      <div class="result-detail">${esc(detailText)}</div>
+      <div class="result-key">Idempotency-Key: <code>${esc(key || "—")}</code></div>
+    `);
+  }
+
+  async function submitTxn(ev) {
+    ev.preventDefault();
+    const tab = state.activeTab;
+    const key = $("idem-key").value.trim();
+    if (!key) {
+      showErrorResult(0, "Idempotency-Key를 입력하세요. 모든 거래 요청에 필수입니다.", key);
+      return;
+    }
+    let url = "";
+    let body = null;
+    let label = TABS[tab].label;
+
+    if (tab === "deposit") {
+      const amount = parsePositiveInt($("dep-amount").value);
+      if (!amount) return showErrorResult(422, "입금 금액은 1원 이상의 정수여야 합니다.", key);
+      const accountId = $("dep-account").value;
+      if (!accountId) return showErrorResult(422, "입금 계좌를 선택하세요.", key);
+      url = TABS.deposit.url;
+      body = { account_id: accountId, amount, memo: $("dep-memo").value.trim() || null };
+    } else if (tab === "withdrawal") {
+      const amount = parsePositiveInt($("wd-amount").value);
+      if (!amount) return showErrorResult(422, "출금 금액은 1원 이상의 정수여야 합니다.", key);
+      const accountId = $("wd-account").value;
+      if (!accountId) return showErrorResult(422, "출금 계좌를 선택하세요.", key);
+      url = TABS.withdrawal.url;
+      body = { account_id: accountId, amount, memo: $("wd-memo").value.trim() || null };
+    } else if (tab === "transfer") {
+      const from = $("tr-from").value;
+      const to = $("tr-to").value;
+      const amount = parsePositiveInt($("tr-amount").value);
+      const fee = parseNonNegativeInt($("tr-fee").value);
+      if (!from || !to) return showErrorResult(422, "보내는 계좌와 받는 계좌를 선택하세요.", key);
+      if (from === to) return showErrorResult(422, "자기 자신에게는 송금할 수 없습니다.", key);
+      if (!amount) return showErrorResult(422, "송금액은 1원 이상의 정수여야 합니다.", key);
+      if (fee === null) return showErrorResult(422, "수수료는 0원 이상의 정수여야 합니다.", key);
+      url = TABS.transfer.url;
+      body = { from_account_id: from, to_account_id: to, amount, fee_amount: fee, memo: $("tr-memo").value.trim() || null };
+    } else if (tab === "reversal") {
+      const target = $("rv-target").value;
+      if (!target) return showErrorResult(422, "취소할 거래를 선택하세요.", key);
+      url = `/transactions/${encodeURIComponent(target)}/reverse`;
+      label = TABS.reversal.label;
+    }
+
+    const btn = $("submit-btn");
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "처리 중…";
+    const headers = { "Idempotency-Key": key, "X-Actor": "dashboard" };
+    const fetchOpts = { method: "POST", headers };
+    if (body !== null) {
+      headers["Content-Type"] = "application/json";
+      fetchOpts.body = JSON.stringify(body);
+    }
+    const res = await fetchJson(url, fetchOpts);
+    btn.disabled = false;
+    btn.textContent = originalText;
+
+    if (res.ok) {
+      const t = res.body || {};
+      const tm = TYPE_META[t.type] || { label: t.type, cls: "" };
+      const entries = (t.entries || []).map((e) => {
+        const acc = (state.accounts || []).find((a) => a.id === e.account_id);
+        const name = acc ? acc.owner_name : shortId(e.account_id);
+        return `<li><span class="dir-badge ${esc(e.direction)}">${esc(String(e.direction).toUpperCase())}</span><span>${esc(name)}</span><span class="amt">${fmtKRW(e.amount)}</span></li>`;
+      }).join("");
+      showResult("ok", `
+        <div class="result-head">
+          <span class="badge ok">${res.status} Created</span>
+          <span>${tm.label} 처리 완료 <span class="dim">· ${t.status === "reversed" ? "원거래 취소됨" : "#" + esc(shortId(t.id))}</span></span>
+        </div>
+        <div class="result-detail">
+          <div class="mono small">transaction_id: ${esc(t.id || "—")}</div>
+          <ul class="result-entries">${entries}</ul>
+        </div>
+        <div class="result-key">Idempotency-Key: <code>${esc(key)}</code> · 같은 키로 다시 보내면 중복 처리 없이 이 거래가 그대로 반환됩니다.</div>
+      `);
+      toast(`${tm.label} 완료 — ${fmtKRW(t.entries ? t.entries.filter((e) => e.direction === "debit").reduce((s, e) => s + e.amount, 0) : 0)}`);
+      await loadAll({ silent: true });
+      if (body) {
+        if (tab === "deposit") { $("dep-amount").value = ""; $("dep-memo").value = ""; }
+        if (tab === "withdrawal") { $("wd-amount").value = ""; $("wd-memo").value = ""; }
+        if (tab === "transfer") { $("tr-amount").value = ""; $("tr-memo").value = ""; }
+      }
+    } else {
+      showErrorResult(res.status, errorDetail(res.body), key);
+    }
+  }
+
+  // ------------------------------------------------------------------ 이벤트
+  function bindEvents() {
+    document.querySelectorAll("#action-tabs .tab").forEach((btn) => {
+      btn.addEventListener("click", () => setTab(btn.dataset.tab));
+    });
+    $("new-key").addEventListener("click", () => {
+      $("idem-key").value = newKey(state.activeTab);
+      toast("새 Idempotency-Key를 생성했습니다.");
+    });
+    $("txn-form").addEventListener("submit", submitTxn);
+    $("refresh-btn").addEventListener("click", () => loadAll());
+    $("theme-toggle").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+    $("history-body").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-reverse]");
+      if (!btn) return;
+      const id = btn.getAttribute("data-reverse");
+      setTab("reversal");
+      const sel = $("rv-target");
+      if (![...sel.options].some((o) => o.value === id)) {
+        toast("해당 전표가 역분개 후보에 없습니다. 새로고침 후 다시 시도하세요.", true);
+        return;
+      }
+      sel.value = id;
+      const card = $("action-card");
+      card.classList.remove("flash");
+      void card.offsetWidth;
+      card.classList.add("flash");
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      $("idem-key").focus();
+    });
+  }
+
+  function init() {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+    bindEvents();
+    setTab("deposit");
+    loadAll();
+    state.timer = setInterval(() => {
+      if (!document.hidden) loadAll({ silent: true });
+    }, REFRESH_MS);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>

@@ -100,3 +100,33 @@ class LedgerVerifyOut(BaseModel):
     balanced: bool
     negative_customer_accounts: list[str]
     accounts: list[AccountBalanceCheck]
+
+
+# ---------------------------------------------------------------- 웹 대시보드 UI용
+class JournalEntryOut(BaseModel):
+    id: str
+    account_id: str
+    owner_name: str
+    account_type: str
+    is_system: bool
+    code: str | None
+    direction: str
+    amount: int
+
+
+class JournalTransactionOut(BaseModel):
+    id: str
+    type: str
+    status: str
+    memo: str | None
+    actor: str
+    reversal_of_id: str | None
+    total_debit: int
+    total_credit: int
+    entries: list[JournalEntryOut]
+    created_at: datetime
+
+
+class JournalOut(BaseModel):
+    total: int
+    items: list[JournalTransactionOut]

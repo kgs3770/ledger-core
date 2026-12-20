@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, Query
+from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from . import services
 from .db import Base, SessionLocal, engine, get_db
@@ -13,12 +15,17 @@ from .schemas import (
     AccountTransactionOut,
     AuditLogOut,
     DepositRequest,
+    JournalEntryOut,
+    JournalOut,
+    JournalTransactionOut,
     LedgerVerifyOut,
     PageOut,
     TransactionOut,
     TransferRequest,
     WithdrawalRequest,
 )
+
+DASHBOARD_HTML_PATH = Path(__file__).resolve().parent / "templates" / "dashboard.html"
 
 
 @asynccontextmanager
@@ -34,6 +41,12 @@ app = FastAPI(title="Ledger Core", description="이중원장 기반 송금 코�
 
 def _actor(x_actor: str | None = Header(default=None)) -> str:
     return x_actor or "system"
+
+
+@app.get("/", include_in_schema=False)
+def dashboard() -> HTMLResponse:
+    """이중원장 대시보드 (순수 HTML/CSS/JS, 외부 CDN 없음)."""
+    return HTMLResponse(DASHBOARD_HTML_PATH.read_text(encoding="utf-8"))
 
 
 @app.get("/health")
@@ -188,3 +201,62 @@ def audit_logs(
 @app.get("/ledger/verify", response_model=LedgerVerifyOut)
 def verify_ledger(db: Session = Depends(get_db)):
     return services.verify_ledger(db)
+
+
+@app.get("/ui/journal", response_model=JournalOut, tags=["ui"])
+def ui_journal(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    """대시보드용 복식부기 분개장: 최신 전표를 계정 정보와 함께 반환한다."""
+    total = db.scalar(select(func.count()).select_from(Transaction)) or 0
+    txns = db.scalars(
+        select(Transaction)
+        .options(selectinload(Transaction.entries))
+        .order_by(Transaction.created_at.desc(), Transaction.id.desc())
+        .limit(limit)
+    ).all()
+    account_ids = {e.account_id for txn in txns for e in txn.entries}
+    accounts = {
+        a.id: a
+        for a in db.scalars(select(Account).where(Account.id.in_(account_ids)))
+    } if account_ids else {}
+
+    items = []
+    for txn in txns:
+        entries = []
+        total_debit = 0
+        total_credit = 0
+        for e in txn.entries:
+            account = accounts.get(e.account_id)
+            if e.direction == "debit":
+                total_debit += e.amount
+            else:
+                total_credit += e.amount
+            entries.append(
+                JournalEntryOut(
+                    id=e.id,
+                    account_id=e.account_id,
+                    owner_name=account.owner_name if account else "알 수 없음",
+                    account_type=account.account_type if account else "unknown",
+                    is_system=bool(account.is_system) if account else False,
+                    code=account.code if account else None,
+                    direction=e.direction,
+                    amount=e.amount,
+                )
+            )
+        items.append(
+            JournalTransactionOut(
+                id=txn.id,
+                type=txn.type,
+                status=txn.status,
+                memo=txn.memo,
+                actor=txn.actor,
+                reversal_of_id=txn.reversal_of_id,
+                total_debit=total_debit,
+                total_credit=total_credit,
+                entries=entries,
+                created_at=txn.created_at,
+            )
+        )
+    return JournalOut(total=int(total), items=items)
