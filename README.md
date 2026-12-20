@@ -105,6 +105,10 @@ docker compose up --build
 - **거래 이력(Transactions)** — 전표 단위 요약, 정상 전표는 버튼 한 번으로 역분개
 - 다크/라이트 테마 전환, 10초 자동 갱신, 반응형 레이아웃
 
+![ledger-core 이중원장 웹 대시보드](docs/ledger_core_dashboard.png)
+
+*이중원장 웹 대시보드 — 총 차변·총 대변·정합성 배지, 계좌별 실시간 잔액, 거래 실행 패널, 복식부기 분개장, 거래 이력*
+
 ## 사용 예시
 
 ```bash
