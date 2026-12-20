@@ -82,6 +82,15 @@ uvicorn app.main:app --reload
 서버가 뜨면 시스템 계정(현금, 수수료)이 자동 생성됩니다.
 API 문서는 `http://localhost:8000/docs`, 웹 대시보드는 `http://localhost:8000/`에서 확인할 수 있습니다.
 
+### Docker (PostgreSQL)
+
+```bash
+docker compose up --build
+```
+
+`DATABASE_URL` 환경변수로 접속 정보를 바꿀 수 있습니다. 예시는
+`.env.example`을 참고하세요.
+
 ## 웹 대시보드 (`/`)
 
 `GET /`은 이중원장을 실시간으로 보여 주는 웹 대시보드를 반환합니다.
@@ -95,15 +104,6 @@ API 문서는 `http://localhost:8000/docs`, 웹 대시보드는 `http://localhos
 - **복식부기 분개장(Journal Entries)** — 차변(DEBIT)/대변(CREDIT) 쌍으로 기록되는 이중원장 내역과 대차 합계
 - **거래 이력(Transactions)** — 전표 단위 요약, 정상 전표는 버튼 한 번으로 역분개
 - 다크/라이트 테마 전환, 10초 자동 갱신, 반응형 레이아웃
-
-### Docker (PostgreSQL)
-
-```bash
-docker compose up --build
-```
-
-`DATABASE_URL` 환경변수로 접속 정보를 바꿀 수 있습니다. 예시는
-`.env.example`을 참고하세요.
 
 ## 사용 예시
 
